@@ -11,7 +11,7 @@
   <header class="masthead">
     <a href="/" class="brand"><span aria-hidden="true">◉</span> Lightdose</a>
     <nav aria-label="工作区">
-      <a href="#floor-panel">展厅平面</a><a href="#program">灯路时段</a><a href="#exposure">曝光核对</a>
+      <a href="#floor-panel">展厅平面</a><a href="#scenarios">整组组合</a><a href="#program">灯路时段</a><a href="#exposure">曝光核对</a>
     </nav>
     <div class="actions">
       <button id="field-tools" type="button">现场工具</button>
@@ -42,6 +42,13 @@
           <label>试灯时刻<input id="clock-time" type="time" value="12:00" required></label>
         </div>
       </div>
+      <div id="scenario-view-bar" class="scenario-view-bar" hidden>
+        <div>
+          <strong>组合检视模式</strong>
+          <span>正在查看「<b data-scenario-label></b>」中作品「<b data-work-label></b>」的实际灯位与光路（试灯 <span data-clock></span>）。此为只读对照，名义计划未改动。</span>
+        </div>
+        <button id="exit-scenario-view" type="button">返回名义计划</button>
+      </div>
       <div class="floor-grid">
         <div class="drawing">
           <canvas id="floor" width="860" height="570" aria-label="展厅平面及试灯光路">可使用右侧对象清单和表单编辑平面。</canvas>
@@ -58,6 +65,17 @@
           </div>
         </aside>
       </div>
+    </section>
+    <section id="scenarios" class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>整组位置组合 · 吊轨偏档核对</h2>
+          <p>吊轨常偏一档，两盏灯各自的最坏位置不一定同时出现。请录入几套现场实际可能的<b>整组</b>灯位与方向；逐件比较各套完整展期的最低、最高剂量，全部组合都不超额才标安全。</p>
+        </div>
+        <button id="add-scenario" type="button" class="primary">＋录入一套组合</button>
+      </div>
+      <div id="scenario-editor" class="scenario-editor"></div>
+      <div id="scenario-report" class="scenario-report"></div>
     </section>
     <section id="program" class="panel">
       <div class="panel-header">

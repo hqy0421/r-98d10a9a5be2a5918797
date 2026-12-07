@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { normalizePlan } from './plan/plan.js';
 import { comparePlans } from './review/compare.js';
+import { buildScenarioReport } from './review/scenarios.js';
 import { openStore, RevisionConflict } from './store/project-store.js';
 import { fieldWork } from './review/site-service.js';
 import { openFieldStore } from './store/field-tools.js';
@@ -17,6 +18,7 @@ const ASSETS = new Map([
   ['/floor.js', ['floor.js', 'text/javascript']],
   ['/edit.js', ['edit.js', 'text/javascript']],
   ['/report.js', ['report.js', 'text/javascript']],
+  ['/scenarios.js', ['scenarios.js', 'text/javascript']],
   ...['field','heat','walk','hanging','duties','power','maintenance','field-controls','field-plots','field-board','field-transfer'].map(name =>
     ['/' + name + '.js', [name + '.js', 'text/javascript']])
 ]);
@@ -61,14 +63,23 @@ async function respond(store, docs, request, response) {
       return response.end(body);
     }
   }
-  if (request.method === 'POST' && path === '/api/preview') {
+  if (request.method === 'POST' && (path === '/api/preview' || path === '/api/scenarios/preview')) {
     const input = await payload(request);
     const clock = { date: input.date, minute: input.minute };
     validateClock(clock.date, clock.minute);
     const snapshot = store.snapshot();
     if (snapshot.revision !== input.revision) throw new RevisionConflict();
-    const rows = comparePlans(snapshot.plan, normalizePlan(input.plan), clock);
-    return json(response, 200, { revision: snapshot.revision, rows });
+    // 组合方案通常随计划一起提交（plan.scenarios）；专用接口也接受顶层 scenarios。
+    if (input.scenarios !== undefined && input.plan && typeof input.plan === 'object') {
+      input.plan.scenarios = input.scenarios;
+    }
+    const plan = normalizePlan(input.plan);
+    const scenarioReport = buildScenarioReport(plan, clock);
+    if (path === '/api/scenarios/preview') {
+      return json(response, 200, { revision: snapshot.revision, scenarioReport });
+    }
+    const rows = comparePlans(snapshot.plan, plan, clock);
+    return json(response, 200, { revision: snapshot.revision, rows, scenarioReport });
   }
   if (request.method === 'PUT' && path === '/api/project') {
     const input = await payload(request);

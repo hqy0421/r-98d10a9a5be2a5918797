@@ -1,6 +1,6 @@
 const COLORS = { lamps: '#edbf6c', works: '#9cceba', screens: '#e7a898' };
 
-export function connectFloor(canvas, onSelect, onMove) {
+export function connectFloor(canvas, onSelect, onMove, options = {}) {
   const context = canvas.getContext('2d');
   let view;
   let drag;
@@ -126,9 +126,11 @@ export function connectFloor(canvas, onSelect, onMove) {
       }
     }
     if (hit) {
+      onSelect(hit.id);
+      // 组合检视等只读模式下仍允许点选对象切换光路，但不启动拖动。
+      if (options.readOnly && options.readOnly()) return;
       drag = { ...hit, pointerId: event.pointerId };
       canvas.setPointerCapture(event.pointerId);
-      onSelect(hit.id);
     }
   });
 

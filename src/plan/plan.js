@@ -14,6 +14,41 @@ function label(value, name) {
   return value.trim();
 }
 
+export const SCENARIO_LIMIT = 12;
+
+function normalizeScenarios(plan, ids, width, height, lampIds) {
+  if (plan.scenarios === undefined || plan.scenarios === null) return [];
+  const list = plan.scenarios;
+  if (!Array.isArray(list) || list.length > SCENARIO_LIMIT) {
+    throw new RangeError('整组位置组合最多 ' + SCENARIO_LIMIT + ' 套');
+  }
+  const scenarioIds = new Set();
+  return list.map(item => {
+    if (!item || typeof item.id !== 'string' || !/^[a-z0-9-]{1,30}$/.test(item.id)
+        || ids.has(item.id) || scenarioIds.has(item.id)) {
+      throw new RangeError('组合方案编号不合法或重复');
+    }
+    scenarioIds.add(item.id);
+    ids.add(item.id);
+    const scenario = { id: item.id, label: label(item.label, '组合方案名称'), poses: {} };
+    if (item.poses !== undefined && item.poses !== null) {
+      if (typeof item.poses !== 'object' || Array.isArray(item.poses)) {
+        throw new RangeError('组合方案的灯位表无效');
+      }
+      for (const [lampId, pose] of Object.entries(item.poses)) {
+        if (!lampIds.has(lampId)) throw new RangeError('组合方案引用了不存在的灯具');
+        if (!pose || typeof pose !== 'object') throw new RangeError('组合方案灯位无效');
+        scenario.poses[lampId] = {
+          x: number(pose.x, 0, width, '组合灯位横坐标'),
+          y: number(pose.y, 0, height, '组合灯位纵坐标'),
+          aim: number(pose.aim, 0, 360, '组合灯朝向') % 360
+        };
+      }
+    }
+    return scenario;
+  });
+}
+
 function entityList(list, category, ids, parse) {
   if (!Array.isArray(list) || list.length > 40) {
     throw new RangeError('每类平面对象最多 40 项');
@@ -57,12 +92,15 @@ export function normalizePlan(plan) {
     return { a, b, transmission: number(item.transmission, 0, 1, '透射率') };
   });
   const targets = new Set([AMBIENT, ...lamps.map(item => item.id)]);
+  const rules = normalizeRules(plan.rules, targets);
+  const scenarios = normalizeScenarios(plan, ids, width, height, new Set(lamps.map(item => item.id)));
   return {
     title: label(plan.title, '计划名'),
     room: { width, height },
     period: { start: plan.period.start, end: plan.period.end },
     ambient: number(plan.ambient, 0, 10000, '环境光满亮照度'),
     lamps, works, screens,
-    rules: normalizeRules(plan.rules, targets)
+    rules,
+    scenarios
   };
 }

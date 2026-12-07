@@ -2,6 +2,10 @@ import { connectFloor } from './floor.js';
 import { findObject, minuteValue, showObjectEditor, showRules } from './edit.js';
 import { showReport } from './report.js';
 import { showFieldTools } from './field.js';
+import {
+  renderScenarioEditor, showScenarioReport, withScenarioPoses,
+  nominalPoses, scenarioCanvasRows
+} from './scenarios.js';
 
 const query = selector => document.querySelector(selector);
 const status = query('#state');
@@ -15,11 +19,20 @@ const objects = query('#objects');
 const rules = query('#rules');
 const report = query('#report');
 const riskSummary = query('#risk-summary');
+const scenarioEditor = query('#scenario-editor');
+const scenarioReportEl = query('#scenario-report');
+const scenarioBar = query('#scenario-view-bar');
+const addScenarioButton = query('#add-scenario');
+const exitScenarioButton = query('#exit-scenario-view');
+
+const SCENARIO_LIMIT = 12;
 
 let snapshot;
 let draft;
 let selected;
 let doseRows = [];
+let scenarioReport = null;
+let scenarioView = null;
 let generation = 0;
 let timer;
 let conflict = false;
@@ -63,15 +76,30 @@ function objectId() {
   return [...bytes].map(value => value.toString(16).padStart(2, '0')).join('');
 }
 
+function paintFloor() {
+  if (!draft) return;
+  if (scenarioView && scenarioReport) {
+    const rows = scenarioCanvasRows(scenarioReport, scenarioView.scenarioId, selected);
+    draw(scenarioView.plan, rows, selected);
+  } else {
+    draw(draft, doseRows, selected);
+  }
+}
+
 function handleSelection(id) {
   selected = id;
   renderObject();
-  draw(draft, doseRows, selected);
+  paintFloor();
 }
 
 const draw = connectFloor(query('#floor'), handleSelection, moved => {
+  if (scenarioView) {
+    // 组合检视模式是只读对照：不允许拖动名义对象，松手后重绘以消除拖动残影。
+    paintFloor();
+    return;
+  }
   if (busy) {
-    draw(draft, doseRows, selected);
+    paintFloor();
     return;
   }
   change(plan => {
@@ -80,7 +108,96 @@ const draw = connectFloor(query('#floor'), handleSelection, moved => {
     if (moved.handle) item[moved.handle] = moved.point;
     else Object.assign(item, moved.point);
   });
-});
+}, { readOnly: () => !!scenarioView });
+
+function inspectScenario(workId, scenarioId) {
+  if (!draft || !scenarioReport) {
+    setStatus('组合核对尚未完成，请稍候再查看光路。', true);
+    return;
+  }
+  const scenario = draft.scenarios?.find(item => item.id === scenarioId);
+  if (!scenario) {
+    setStatus('该组合已被删除，请重新选择。', true);
+    return;
+  }
+  selected = workId;
+  scenarioView = { scenarioId, label: scenario.label, plan: withScenarioPoses(draft, scenario) };
+  renderObject();
+  paintFloor();
+  scenarioBar.hidden = false;
+  scenarioBar.querySelector('[data-scenario-label]').textContent = scenario.label;
+  scenarioBar.querySelector('[data-work-label]').textContent =
+    draft.works.find(work => work.id === workId)?.label ?? workId;
+  scenarioBar.querySelector('[data-clock]').textContent = date.value + ' ' + time.value;
+  query('#floor-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function viewScenarioOnCanvas(scenarioId) {
+  const workId = draft?.works.some(work => work.id === selected) ? selected : draft?.works[0]?.id;
+  if (!workId) {
+    setStatus('请先在计划中加入展品，再查看组合光路。', true);
+    return;
+  }
+  inspectScenario(workId, scenarioId);
+}
+
+function exitScenarioView() {
+  scenarioView = null;
+  scenarioBar.hidden = true;
+  paintFloor();
+}
+
+exitScenarioButton.onclick = exitScenarioView;
+
+// 试算刷新后，让进行中的检视跟随同一套组合的最新录入姿态与当前试灯时刻。
+function syncScenarioView(clockLabel) {
+  if (!scenarioView) return;
+  const scenario = draft.scenarios?.find(item => item.id === scenarioView.scenarioId);
+  if (!scenario) {
+    exitScenarioView();
+    return;
+  }
+  scenarioView.label = scenario.label;
+  scenarioView.plan = withScenarioPoses(draft, scenario);
+  scenarioBar.querySelector('[data-scenario-label]').textContent = scenario.label;
+  if (clockLabel) scenarioBar.querySelector('[data-clock]').textContent = clockLabel;
+}
+
+const scenarioActions = {
+  commit(index, next) {
+    change(plan => {
+      if (!plan.scenarios || index >= plan.scenarios.length) return false;
+      plan.scenarios[index] = next;
+    });
+  },
+  add() {
+    change(plan => {
+      if (!Array.isArray(plan.scenarios)) plan.scenarios = [];
+      if (plan.scenarios.length >= SCENARIO_LIMIT) {
+        setStatus('整组位置组合最多 ' + SCENARIO_LIMIT + ' 套。', true);
+        return false;
+      }
+      plan.scenarios.push({
+        id: objectId(),
+        label: '可能组合 ' + (plan.scenarios.length + 1),
+        poses: nominalPoses(plan)
+      });
+    });
+  },
+  remove(index) {
+    change(plan => {
+      const removed = plan.scenarios?.[index];
+      if (!removed) return false;
+      plan.scenarios.splice(index, 1);
+      if (scenarioView?.scenarioId === removed.id) exitScenarioView();
+    });
+  },
+  view(scenarioId) { viewScenarioOnCanvas(scenarioId); },
+  inspect(workId, scenarioId) { inspectScenario(workId, scenarioId); },
+  error(message) { setStatus(message, true); }
+};
+
+addScenarioButton.onclick = () => scenarioActions.add();
 
 function change(mutate) {
   if (!draft || busy || mutate(draft) === false) return;
@@ -112,7 +229,9 @@ function renderDraft() {
   settings.elements.start.value = draft.period.start;
   settings.elements.end.value = draft.period.end;
   settings.elements.ambient.value = draft.ambient;
+  if (!Array.isArray(draft.scenarios)) draft.scenarios = [];
   renderObject();
+  renderScenarioEditor(scenarioEditor, draft, scenarioActions);
   showRules(rules, draft,
     rule => change(plan => { plan.rules[plan.rules.findIndex(entry => entry.id === rule.id)] = rule; }),
     id => change(plan => { plan.rules = plan.rules.filter(rule => rule.id !== id); }));
@@ -123,7 +242,7 @@ function enqueue() {
   const sequence = ++generation;
   valid = false;
   doseRows = [];
-  draw(draft, doseRows, selected);
+  paintFloor();
   riskSummary.textContent = '等待计算';
   report.setAttribute('aria-busy', 'true');
   report.style.opacity = '.45';
@@ -144,8 +263,11 @@ function enqueue() {
       });
       if (sequence !== generation) return;
       doseRows = result.rows;
+      scenarioReport = result.scenarioReport ?? null;
       valid = true;
-      draw(draft, doseRows, selected);
+      showScenarioReport(scenarioReportEl, scenarioReport, scenarioActions);
+      syncScenarioView(date.value + ' ' + time.value);
+      paintFloor();
       showReport(report, riskSummary, draft, doseRows);
       setStatus(dirty ? '草稿已试算，尚未保存。' : '已按保存版核对。');
     } catch (error) {
@@ -166,9 +288,13 @@ function enqueue() {
 function useSnapshot(value) {
   snapshot = value;
   draft = structuredClone(value.plan);
+  if (!Array.isArray(draft.scenarios)) draft.scenarios = [];
   selected = findObject(draft, selected)?.item.id ?? firstObject(draft);
   dirty = false;
   conflict = false;
+  scenarioView = null;
+  scenarioReport = null;
+  scenarioBar.hidden = true;
   if (!date.value || !time.value) {
     date.value = draft.period.start;
     time.value = '12:00';

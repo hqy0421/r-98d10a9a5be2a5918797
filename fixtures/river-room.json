@@ -115,5 +115,31 @@
       "end": 840,
       "level": 0.5
     }
+  ],
+  "scenarios": [
+    {
+      "id": "scn-west-past-screen",
+      "label": "现场组合甲 · 西墙灯越过遮光片",
+      "poses": {
+        "wash-east": { "x": 4.5, "y": 3, "aim": 0 },
+        "wash-south": { "x": 7, "y": 7, "aim": 270 }
+      }
+    },
+    {
+      "id": "scn-south-near-paper",
+      "label": "现场组合乙 · 南侧灯逼近手稿",
+      "poses": {
+        "wash-east": { "x": 2, "y": 3, "aim": 0 },
+        "wash-south": { "x": 6, "y": 4, "aim": 270 }
+      }
+    },
+    {
+      "id": "scn-common-notch",
+      "label": "现场组合丙 · 两灯常规偏一档",
+      "poses": {
+        "wash-east": { "x": 2, "y": 3.4, "aim": 0 },
+        "wash-south": { "x": 7, "y": 7, "aim": 262 }
+      }
+    }
   ]
 }
